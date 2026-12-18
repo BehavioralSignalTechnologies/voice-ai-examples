@@ -21,6 +21,10 @@ dist/
 .coverage
 htmlcov/
 
+# Local secrets and streaming output
+.env
+*.jsonl
+
 # OS files
 .DS_Store
 Thumbs.db
