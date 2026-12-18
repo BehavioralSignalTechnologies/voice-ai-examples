@@ -1,5 +1,18 @@
 # voice-ai-examples
 
+<p align="center"><img src="https://raw.githubusercontent.com/BehavioralSignalTechnologies/behavioralsignals-python/main/assets/logo.png" alt="Behavioral Signal Technologies"/></p>
+
+<div align="center">
+
+[![Discord](https://badgen.net/discord/members/fxjRrbMH3Q/?color=8978cc&icon=discord)](https://discord.com/invite/fxjRrbMH3Q)
+[![X](https://badgen.net/badge/b/behavioralsignals/icon?icon=twitter&label&color=black)](https://x.com/behaviorsignals)
+[![readme.io](https://badgen.net/badge/readme.io/Documentation/?color=black)](https://docs.behavioralsignals.com/)
+[![CI](https://github.com/BehavioralSignalTechnologies/voice-ai-examples/actions/workflows/ci.yml/badge.svg)](https://github.com/BehavioralSignalTechnologies/voice-ai-examples/actions/workflows/ci.yml)
+[![Python](https://badgen.net/badge/python/3.10+/blue)](https://www.python.org/)
+[![License](https://badgen.net/badge/license/MIT/blue)](https://github.com/BehavioralSignalTechnologies/voice-ai-examples/blob/main/LICENSE)
+
+</div>
+
 Example code and sample audio for [The Brutal Truth of Audio Processing](https://behavioralsignals.com/brutal-truth-of-audio-processing/) from Behavioral Signals.
 
 ## Examples
