@@ -16,6 +16,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import itertools
 import os
 import sys
 import time
@@ -156,7 +157,14 @@ def live_run(
         )
         return 1
 
-    sample_rate, chunks = iter_wav_chunks(path, chunk_ms=chunk_ms)
+    sample_rate, chunk_iter = iter_wav_chunks(path, chunk_ms=chunk_ms)
+    chunks = iter(chunk_iter)
+    try:
+        first = next(chunks)
+    except StopIteration:
+        print(f"{path} has no audio frames.", file=sys.stderr)
+        return 1
+    chunks = itertools.chain((first,), chunks)
     track = Path(path).stem
     modes = ("behavioral", "deepfakes") if mode == "both" else (mode,)
 

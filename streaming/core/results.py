@@ -14,8 +14,13 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 from pathlib import Path
 from typing import Any, TextIO
+
+# One lock for the process console. `--mode both` and multi-track adapters
+# call print_response from more than one worker thread.
+_PRINT_LOCK = threading.Lock()
 
 
 def format_result_lines(track: str, mode: str, response: Any) -> list[str]:
@@ -39,10 +44,18 @@ def print_response(
     *,
     file: TextIO | None = None,
 ) -> None:
-    """Print ``format_result_lines`` to ``file`` (stdout by default)."""
+    """Print ``format_result_lines`` to ``file`` (stdout by default).
+
+    The lines of one response are written under a lock so concurrent tracks
+    or modes cannot interleave them.
+    """
     out = sys.stdout if file is None else file
-    for line in format_result_lines(track, mode, response):
-        print(line, file=out)
+    lines = format_result_lines(track, mode, response)
+    if not lines:
+        return
+    with _PRINT_LOCK:
+        for line in lines:
+            print(line, file=out)
 
 
 class JsonlWriter:
@@ -55,15 +68,19 @@ class JsonlWriter:
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self._fh = self.path.open("w", encoding="utf-8")
+        self._lock = threading.Lock()
 
     def write(self, track: str, mode: str, response: Any) -> None:
         record = {"track": track, "mode": mode, **response_to_dict(response)}
-        self._fh.write(json.dumps(record, ensure_ascii=False) + "\n")
-        self._fh.flush()
+        line = json.dumps(record, ensure_ascii=False) + "\n"
+        with self._lock:
+            self._fh.write(line)
+            self._fh.flush()
 
     def close(self) -> None:
-        if not self._fh.closed:
-            self._fh.close()
+        with self._lock:
+            if not self._fh.closed:
+                self._fh.close()
 
     def __enter__(self) -> JsonlWriter:
         return self

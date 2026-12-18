@@ -92,7 +92,7 @@ speech-16k behavioral 0.000–2.000 emotion neutral
 
 The fields are track, mode, start–end time (`st`–`et`), task, and `finalLabel` or, when there is no label, the score. `--output` applies to live runs. `--dry-run` only prints `sample_rate`, `chunk_ms`, `chunks`, `pcm_bytes`, and `duration_s`.
 
-`--dry-run` is mutually usable with the framing flags (`--chunk-ms`). It does not open a socket.
+`--dry-run` can be combined with the framing flags (`--chunk-ms`). It does not open a socket.
 
 ## Tests
 

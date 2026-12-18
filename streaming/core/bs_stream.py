@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import queue
 import threading
+import time
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
@@ -34,6 +35,10 @@ OnError = Callable[[str, str, BaseException], None]
 # Distinct from PCM bytes and from END_OF_TURN. Ends one mode's iterator.
 _SENTINEL = object()
 
+# 256 chunks of 250 ms is about 64 seconds of audio waiting to be sent.
+DEFAULT_MAX_QUEUE_SIZE = 256
+_PUT_TIMEOUT_S = 0.05
+
 
 class TrackStream:
     """Background ``stream_audio`` loop for a single named track.
@@ -48,6 +53,9 @@ class TrackStream:
             ``StreamingResultResponse``.
         on_error: ``on_error(track, mode, exc)`` for a failed call. gRPC
             cancellations from ``stop(force=True)`` are not reported.
+        max_queue_size: Per-mode queue bound. ``push_pcm`` blocks when the
+            queue is full, which is the backpressure for a long call.
+            Default ``256``. Pass ``0`` for an unbounded queue.
     """
 
     def __init__(
@@ -60,6 +68,7 @@ class TrackStream:
         level: str = "segment",
         on_result: OnResult,
         on_error: OnError | None = None,
+        max_queue_size: int = DEFAULT_MAX_QUEUE_SIZE,
     ) -> None:
         if isinstance(modes, str):
             raise TypeError("modes must be a sequence of mode names, not a string")
@@ -79,6 +88,10 @@ class TrackStream:
             raise ValueError(f"sample_rate must be positive, got {sample_rate}")
         if not track:
             raise ValueError("track name must be non-empty")
+        if max_queue_size < 0:
+            raise ValueError(
+                f"max_queue_size must be >= 0 (0 means unbounded), got {max_queue_size}"
+            )
 
         self.client = client
         self.track = track
@@ -87,16 +100,18 @@ class TrackStream:
         self.level = level
         self.on_result = on_result
         self.on_error = on_error
+        self.max_queue_size = max_queue_size
 
         self._queues: dict[str, queue.Queue[Any]] = {
-            mode: queue.Queue() for mode in selected
+            mode: queue.Queue(maxsize=max_queue_size) for mode in selected
         }
         self._threads: list[threading.Thread] = []
         self._results: dict[str, Any] = {}
         self._results_lock = threading.Lock()
-        self._state_lock = threading.Lock()
+        self._state = threading.Condition()
         self._errors_lock = threading.Lock()
         self._errors: list[BaseException] = []
+        self._inflight = 0
         self._started = False
         self._stopped = False
         self._force = threading.Event()
@@ -117,7 +132,7 @@ class TrackStream:
 
     def start(self) -> None:
         """Start one worker thread per mode. The RPC opens on the first pull."""
-        with self._state_lock:
+        with self._state:
             if self._started:
                 raise RuntimeError("TrackStream is already started")
             self._started = True
@@ -166,41 +181,89 @@ class TrackStream:
         dropped, and ``StreamingResults.cancel()`` is called from this thread.
         A forced cancel is not delivered to ``on_error``.
         """
-        with self._state_lock:
+        with self._state:
             if not self._started:
                 raise RuntimeError("TrackStream.start() was not called")
             already = self._stopped
             self._stopped = True
             if force:
                 self._force.set()
-            if not already:
-                for mode_queue in self._queues.values():
-                    mode_queue.put(_SENTINEL)
+            # A blocked push_pcm must finish or abort before the sentinel,
+            # otherwise the sentinel can land first and the chunk is stranded.
+            while self._inflight:
+                self._state.wait()
+        if not already:
+            for mode_queue in self._queues.values():
+                self._put_sentinel(mode_queue)
         if force:
             self._cancel_results()
 
     def join(self, timeout: float | None = None) -> None:
-        """Wait for every worker started by ``start``."""
+        """Wait for every worker started by ``start``.
+
+        ``timeout`` is one deadline for the whole call. With ``--mode both``
+        the second thread only gets whatever time the first thread left.
+        """
+        if timeout is None:
+            for thread in self._threads:
+                thread.join()
+            return
+        deadline = time.monotonic() + timeout
         for thread in self._threads:
-            thread.join(timeout)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(remaining)
 
     def _require_open(self) -> None:
-        with self._state_lock:
+        with self._state:
             if not self._started:
                 raise RuntimeError("TrackStream.start() was not called")
             if self._stopped:
                 raise RuntimeError("TrackStream is stopped")
 
     def _enqueue(self, item: Any) -> None:
-        # Put while holding the lock so a sentinel from stop() cannot land
-        # ahead of audio that already passed the "still open" check.
-        with self._state_lock:
+        with self._state:
             if not self._started:
                 raise RuntimeError("TrackStream.start() was not called")
             if self._stopped:
                 raise RuntimeError("TrackStream is stopped")
+            self._inflight += 1
+        try:
             for mode_queue in self._queues.values():
-                mode_queue.put(item)
+                self._put(mode_queue, item)
+        finally:
+            with self._state:
+                self._inflight -= 1
+                self._state.notify_all()
+
+    def _put(self, mode_queue: queue.Queue[Any], item: Any) -> None:
+        """Block until the bounded queue has room, or the stream is force-closed."""
+        while True:
+            if self._force.is_set():
+                return
+            try:
+                mode_queue.put(item, timeout=_PUT_TIMEOUT_S)
+                return
+            except queue.Full:
+                if not self._workers_alive():
+                    raise RuntimeError(
+                        "TrackStream worker exited while the audio queue was full"
+                    ) from None
+
+    def _put_sentinel(self, mode_queue: queue.Queue[Any]) -> None:
+        while True:
+            try:
+                mode_queue.put(_SENTINEL, timeout=_PUT_TIMEOUT_S)
+                return
+            except queue.Full:
+                if self._force.is_set() or not self._workers_alive():
+                    # The iterator stops on the force flag, so a sentinel is
+                    # only needed to wake a worker blocked on an empty queue.
+                    return
+
+    def _workers_alive(self) -> bool:
+        return any(thread.is_alive() for thread in self._threads)
 
     def _audio_iterator(self, mode: str) -> Iterator[Any]:
         mode_queue = self._queues[mode]

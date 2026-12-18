@@ -603,3 +603,246 @@ def test_stream_file_dry_run_skips_output_and_live_run_requires_a_key(tmp_path: 
     assert sink[-1] == ("stop", False)
     assert paced[0] == pytest.approx(0.1)
     assert paced[1] == pytest.approx(1 / 8000)
+
+
+class _OverlapWriter:
+    """Fails the test if two threads are inside write() at the same time."""
+
+    def __init__(self) -> None:
+        self.chunks: list[str] = []
+        self.overlap = False
+        self._active = 0
+        self._guard = threading.Lock()
+
+    def write(self, data: str) -> int:
+        with self._guard:
+            self._active += 1
+            if self._active > 1:
+                self.overlap = True
+        time.sleep(0.001)
+        self.chunks.append(data)
+        with self._guard:
+            self._active -= 1
+        return len(data)
+
+    def flush(self) -> None:
+        return None
+
+
+class _HoldResults:
+    """Does not read the audio queue until ``release`` is set."""
+
+    def __init__(self, audio_stream) -> None:
+        self._audio = audio_stream
+        self.entered = threading.Event()
+        self.release = threading.Event()
+        self.received: list = []
+        self.cancelled = False
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.entered.set()
+        self.release.wait(timeout=5)
+        if self.cancelled:
+            raise StopIteration
+        item = next(self._audio)
+        self.received.append(item)
+        return _Response()
+
+    def cancel(self) -> None:
+        self.cancelled = True
+        self.release.set()
+
+
+class _SlowResults:
+    def __init__(self, _audio_stream) -> None:
+        self.entered = threading.Event()
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        self.entered.set()
+        time.sleep(0.45)
+        raise StopIteration
+
+    def cancel(self) -> None:
+        return None
+
+
+def test_print_and_jsonl_writes_do_not_interleave(tmp_path: Path):
+    response = _Response("neutral")
+    writer = _OverlapWriter()
+
+    def emit(mode: str) -> None:
+        for _ in range(20):
+            print_response("inbound", mode, response, file=writer)
+
+    threads = [
+        threading.Thread(target=emit, args=("behavioral",)),
+        threading.Thread(target=emit, args=("deepfakes",)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=2)
+    assert writer.overlap is False
+    text = "".join(writer.chunks)
+    lines = [line for line in text.splitlines() if line]
+    assert len(lines) == 40
+    assert all(line.endswith("emotion neutral") for line in lines)
+
+    path = tmp_path / "concurrent.jsonl"
+    jsonl = JsonlWriter(path)
+
+    def write_rows(mode: str) -> None:
+        for _ in range(30):
+            jsonl.write("inbound", mode, response)
+
+    threads = [
+        threading.Thread(target=write_rows, args=("behavioral",)),
+        threading.Thread(target=write_rows, args=("deepfakes",)),
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=2)
+    jsonl.close()
+    rows = [json.loads(line) for line in path.read_text().splitlines()]
+    assert len(rows) == 60
+    assert {row["mode"] for row in rows} == {"behavioral", "deepfakes"}
+
+
+def test_bounded_queue_blocks_until_the_worker_reads():
+    client = _Client()
+    default = TrackStream(client, track="t", sample_rate=8000, on_result=lambda *args: None)
+    assert default.max_queue_size == 256
+    assert default._queues["behavioral"].maxsize == 256
+    unbounded = TrackStream(
+        client,
+        track="t",
+        sample_rate=8000,
+        max_queue_size=0,
+        on_result=lambda *args: None,
+    )
+    assert unbounded._queues["behavioral"].maxsize == 0
+    with pytest.raises(ValueError, match="max_queue_size"):
+        TrackStream(
+            client,
+            track="t",
+            sample_rate=8000,
+            max_queue_size=-1,
+            on_result=lambda *args: None,
+        )
+
+    held = _Client(behavioral=_Endpoint(_HoldResults))
+    stream = TrackStream(
+        held,
+        track="inbound",
+        sample_rate=8000,
+        max_queue_size=1,
+        on_result=lambda *args: None,
+    )
+    chunk = b"\x00\x01" * 8
+    stream.start()
+    finished = threading.Event()
+    try:
+        result = _wait_result(held.behavioral)
+        assert result.entered.wait(2)
+        stream.push_pcm(chunk)
+        assert stream._queues["behavioral"].full()
+
+        def push_second() -> None:
+            stream.push_pcm(chunk)
+            finished.set()
+
+        threading.Thread(target=push_second, daemon=True).start()
+        assert not finished.wait(0.2)
+        result.release.set()
+        assert finished.wait(2)
+        stream.stop()
+    finally:
+        result.release.set()
+        stream.join(timeout=2)
+    assert not any(thread.is_alive() for thread in stream._threads)
+
+
+def test_force_stop_unblocks_a_push_waiting_on_a_full_queue():
+    held = _Client(behavioral=_Endpoint(_HoldResults))
+    stream = TrackStream(
+        held,
+        track="inbound",
+        sample_rate=8000,
+        max_queue_size=1,
+        on_result=lambda *args: None,
+    )
+    chunk = b"\x00\x01" * 8
+    stream.start()
+    finished = threading.Event()
+    result = None
+    try:
+        result = _wait_result(held.behavioral)
+        assert result.entered.wait(2)
+        stream.push_pcm(chunk)
+
+        def push_second() -> None:
+            stream.push_pcm(chunk)
+            finished.set()
+
+        threading.Thread(target=push_second, daemon=True).start()
+        assert not finished.wait(0.2)
+        stream.stop(force=True)
+        assert finished.wait(2)
+    finally:
+        if result is not None:
+            result.release.set()
+        stream.join(timeout=2)
+    assert result is not None and result.cancelled
+    assert not any(thread.is_alive() for thread in stream._threads)
+
+
+def test_join_timeout_is_shared_across_modes():
+    client = _Client(
+        behavioral=_Endpoint(_SlowResults),
+        deepfakes=_Endpoint(_SlowResults),
+    )
+    stream = TrackStream(
+        client,
+        track="inbound",
+        sample_rate=16000,
+        modes=("behavioral", "deepfakes"),
+        on_result=lambda *args: None,
+    )
+    stream.start()
+    try:
+        behavioral = _wait_result(client.behavioral)
+        deepfakes = _wait_result(client.deepfakes)
+        assert behavioral.entered.wait(2)
+        assert deepfakes.entered.wait(2)
+        started = time.monotonic()
+        stream.join(timeout=0.25)
+        elapsed = time.monotonic() - started
+        # A per-thread timeout would wait about 0.25s twice.
+        assert elapsed < 0.4
+        assert any(thread.is_alive() for thread in stream._threads)
+    finally:
+        stream.join(timeout=2)
+    assert not any(thread.is_alive() for thread in stream._threads)
+
+
+def test_live_run_rejects_a_wav_with_no_audio_frames(tmp_path: Path, monkeypatch, capsys):
+    empty = tmp_path / "empty.wav"
+    _write_pcm(empty, channels=1, width=2, rate=16000, frames=b"")
+    monkeypatch.setenv("BEHAVIORALSIGNALS_API_KEY", "test-key")
+    code = main([str(empty)])
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "no audio frames" in captured.err
+
+    env = _env_without_credentials()
+    env["BEHAVIORALSIGNALS_API_KEY"] = "test-key"
+    proc = _run_cli([str(empty)], env=env)
+    assert proc.returncode == 1
+    assert "no audio frames" in proc.stderr
