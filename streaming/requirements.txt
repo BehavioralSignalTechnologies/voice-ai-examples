@@ -1,0 +1,5 @@
+# behavioralsignals already installs grpcio, protobuf, pydantic, pydub, requests,
+# and audioop-lts on Python 3.13+.
+behavioralsignals>=1.8.0
+python-dotenv>=1.0.0
+pytest>=8.0.0
