@@ -28,7 +28,7 @@ python -m pip install -r requirements.txt
 
 ## Quick start
 
-One spectrogram per clip. Arguments are `FILE.wav [WINDOW_MS] [OUT.png]`. The default window is 25 ms. Pass a distinct output name so the three runs do not overwrite each other. PNGs are written in the current directory.
+One spectrogram per clip. Arguments are `FILE.wav [WINDOW_MS] [OUT.png]`. The default window is 25 ms. Pass a distinct output name so the three runs do not overwrite each other. PNGs are written in the current directory. Generated PNGs are gitignored; the files in `figures/` are the article images and stay tracked. Bad arguments print the usage text and exit with status 1.
 
 ```bash
 python make_spectrogram.py audio/speech-16k.wav 25 spectrogram-speech-16k.png

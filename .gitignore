@@ -24,3 +24,7 @@ htmlcov/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Generated spectrograms. Reference figures under figures/ stay tracked.
+*.png
+!**/figures/*.png
