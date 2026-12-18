@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Smoke test examples
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install libsndfile
+        run: sudo apt-get update && sudo apt-get install -y libsndfile1
+
+      - name: Install Python dependencies
+        run: python -m pip install -r brutal-truth-audio-processing/part-5-python-spectrogram/requirements.txt
+
+      - name: Smoke test make_spectrogram.py
+        working-directory: brutal-truth-audio-processing/part-5-python-spectrogram
+        env:
+          MPLBACKEND: Agg
+        run: |
+          python make_spectrogram.py --help
+          python make_spectrogram.py --bands \
+            audio/speech-16k.wav \
+            audio/speech-g711-mulaw-8k.wav \
+            audio/speech-g711-upsampled-16k.wav
+          python make_spectrogram.py audio/speech-16k.wav 25 /tmp/spectrogram-speech-16k.png
+          python make_spectrogram.py --compare \
+            audio/speech-16k.wav \
+            audio/speech-g711-upsampled-16k.wav \
+            /tmp/comparison.png
+          python make_spectrogram.py --windows \
+            audio/speech-16k.wav \
+            /tmp/long-vs-short-window.png
