@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Stream audioTrack="both" bidirectional="false">
+    wss://bridge.example.com/plivo
+  </Stream>
+  <!-- the rest of your call flow -->
+</Response>

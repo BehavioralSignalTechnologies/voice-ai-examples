@@ -13,11 +13,15 @@
 
 </div>
 
-Example code and sample audio for [The Brutal Truth of Audio Processing](https://behavioralsignals.com/brutal-truth-of-audio-processing/) from Behavioral Signals.
+Example code and sample audio for [The Brutal Truth of Audio Processing](https://behavioralsignals.com/brutal-truth-of-audio-processing/) and real-time streaming from Behavioral Signals.
 
 ## Examples
 
 - [Part 5: speech spectrograms in Python](brutal-truth-audio-processing/part-5-python-spectrogram/) — companion script for [How to Make and Read a Speech Spectrogram in Python](https://behavioralsignals.com/python-speech-spectrogram/). It plots a 16 kHz wideband clip, the same clip as G.711 μ-law at 8 kHz, and that G.711 clip upsampled back to 16 kHz.
+- [Streaming core and sample-file runner](streaming/) — frame a WAV and send 16-bit PCM to Behavioral Signals over gRPC. `--dry-run` needs no API key.
+- [Twilio Media Streams bridge](streaming/twilio/) — receive Twilio call audio on a local WebSocket, decode 8 kHz μ-law, and forward each track over gRPC.
+- [Plivo Audio Streaming bridge](streaming/plivo/) — receive Plivo call audio on a local WebSocket, keep the declared PCM or μ-law format, and forward each track over gRPC.
+- [Audio Programming 101 helpers](audio-university-101/) — inspect a WAV, regroup 20 ms frames, and score a capstone CSV. These scripts need no API key.
 
 ## Quick start
 
