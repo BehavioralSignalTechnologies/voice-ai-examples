@@ -22,6 +22,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import logging
 import os
 import sys
 from collections.abc import Callable
@@ -45,7 +46,9 @@ SAMPLE_RATE = 8000
 
 CHUNK_MS = 250
 WS_PATH = "/twilio"
+FINISHED_SESSION_HISTORY = 100
 _ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
+logger = logging.getLogger(__name__)
 
 StreamFactory = Callable[[str, int], Any]
 
@@ -182,6 +185,16 @@ class TwilioSession:
         self.buffers[track] = ChunkBuffer(sample_rate=SAMPLE_RATE, chunk_ms=self.chunk_ms)
 
 
+def prune_sessions(sessions: list[Any], *, keep: int = FINISHED_SESSION_HISTORY) -> None:
+    """Keep every active session and at most ``keep`` finished sessions."""
+    finished = [session for session in sessions if getattr(session, "finished", False)]
+    extra = len(finished) - keep
+    if extra <= 0:
+        return
+    drop_ids = {id(session) for session in finished[:extra]}
+    sessions[:] = [session for session in sessions if id(session) not in drop_ids]
+
+
 def recording_factory(track: str, sample_rate: int) -> RecordingStream:
     return RecordingStream(track, sample_rate)
 
@@ -237,15 +250,23 @@ def create_app(
                 try:
                     message = json.loads(raw)
                 except json.JSONDecodeError as exc:
-                    print(f"Twilio message is not JSON: {exc}", file=sys.stderr)
+                    logger.warning("Twilio message is not JSON: %s", exc)
                     continue
-                await asyncio.to_thread(session.handle, message)
+                if not isinstance(message, dict):
+                    logger.warning("Twilio message is not a JSON object")
+                    continue
+                try:
+                    await asyncio.to_thread(session.handle, message)
+                except (ValueError, TypeError, KeyError) as exc:
+                    logger.warning("Twilio payload rejected: %s", exc)
+                    continue
                 if session.finished:
                     break
         except WebSocketDisconnect:
             pass
         finally:
             await asyncio.to_thread(session.finish)
+            prune_sessions(app.state.sessions)
             if dry_run:
                 _print_dry_run(session)
 

@@ -1,10 +1,16 @@
-# lesson_01_inspect_wav.py  (Audio Programming 101, Lesson 0.1)
+# lesson_01_inspect_wav.py  (Audio Programming 101, Lesson 1.1)
 import struct
 import sys
 import wave
 
 FORMATS = {1: "PCM (linear)", 7: "G.711 mu-law"}
-path = sys.argv[1] if len(sys.argv) > 1 else "speech-16k.wav"
+if len(sys.argv) < 2:
+    print(
+        "Usage: python audio-university-101/lesson_01_inspect_wav.py <wav_path>",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
+path = sys.argv[1]
 
 # 1. Walk the RIFF chunks with struct: header first, then each chunk
 blob = open(path, "rb").read()

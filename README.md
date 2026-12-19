@@ -21,7 +21,7 @@ Example code and sample audio for [The Brutal Truth of Audio Processing](https:/
 - [Streaming core and sample-file runner](streaming/) — frame a WAV and send 16-bit PCM to Behavioral Signals over gRPC. `--dry-run` needs no API key.
 - [Twilio Media Streams bridge](streaming/twilio/) — receive Twilio call audio on a local WebSocket, decode 8 kHz μ-law, and forward each track over gRPC.
 - [Plivo Audio Streaming bridge](streaming/plivo/) — receive Plivo call audio on a local WebSocket, keep the declared PCM or μ-law format, and forward each track over gRPC.
-- [Audio Programming 101 helpers](audio-university-101/) — inspect a WAV, regroup 20 ms frames, and score a capstone CSV. These scripts need no API key.
+- [Audio Programming 101 helpers](audio-university-101/) — inspect a WAV, check G.711 bandwidth, regroup 20 ms frames, and score a capstone CSV. These scripts need no API key.
 
 ## Quick start
 

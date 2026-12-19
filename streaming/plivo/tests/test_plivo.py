@@ -23,10 +23,12 @@ from websockets.sync.client import connect
 from streaming.core.audio import decode_mulaw
 from streaming.plivo.b3b_plivo_sim import decoded_g711_8k, simulate_pcm
 from streaming.plivo.bridge import (
+    FINISHED_SESSION_HISTORY,
     PlivoSession,
     RecordingStream,
     create_app,
     payload_to_pcm,
+    prune_sessions,
 )
 
 REPO = Path(__file__).resolve().parents[3]
@@ -237,6 +239,73 @@ def test_websocket_close_is_end_of_stream():
     assert opened["inbound"].pcm == clip
     assert opened["inbound"].end_of_turn
     assert opened["inbound"].stopped
+
+
+def test_websocket_skips_malformed_json_and_base64(caplog):
+    pcm = struct.pack("<4h", 0, 1000, -1000, 16000)
+    opened: dict[str, RecordingStream] = {}
+
+    def open_stream(track: str, sample_rate: int) -> RecordingStream:
+        stream = RecordingStream(track, sample_rate)
+        opened[track] = stream
+        return stream
+
+    app = create_app(open_stream=open_stream, dry_run=True)
+    with caplog.at_level("WARNING"):
+        with _serve(app) as port:
+            with connect(f"ws://127.0.0.1:{port}/plivo") as ws:
+                ws.send("{not json")
+                ws.send(json.dumps(["not", "an", "object"]))
+                ws.send(
+                    json.dumps(
+                        _start(encoding="audio/x-l16", sample_rate=8000, tracks=["inbound"])
+                    )
+                )
+                ws.send(json.dumps(_media("inbound", "not-base64!!!", 1)))
+                ws.send(
+                    json.dumps(_media("inbound", base64.b64encode(pcm).decode("ascii"), 2))
+                )
+            session = app.state.sessions[0]
+            _wait_finished(session)
+    assert opened["inbound"].pcm == pcm
+    assert opened["inbound"].end_of_turn
+    assert "Plivo message is not JSON" in caplog.text
+    assert "Plivo payload rejected" in caplog.text
+    assert "Traceback" not in caplog.text
+
+
+def test_prune_sessions_keeps_active_and_recent_finished():
+    class _Session:
+        def __init__(self, finished: bool) -> None:
+            self.finished = finished
+
+    active = _Session(False)
+    finished = [_Session(True) for _ in range(FINISHED_SESSION_HISTORY + 5)]
+    sessions = finished[:3] + [active] + finished[3:]
+    prune_sessions(sessions)
+    assert active in sessions
+    kept_finished = [session for session in sessions if session.finished]
+    assert len(kept_finished) == FINISHED_SESSION_HISTORY
+    assert kept_finished == finished[5:]
+    assert len(sessions) == FINISHED_SESSION_HISTORY + 1
+
+
+def test_finished_sessions_are_capped_on_the_app():
+    app = create_app(dry_run=True)
+    with _serve(app) as port:
+        for _ in range(FINISHED_SESSION_HISTORY + 3):
+            with connect(f"ws://127.0.0.1:{port}/plivo") as ws:
+                ws.send(
+                    json.dumps(
+                        _start(encoding="audio/x-l16", sample_rate=8000, tracks=["inbound"])
+                    )
+                )
+            _wait_finished(app.state.sessions[-1])
+        deadline = time.monotonic() + 2
+        while len(app.state.sessions) > FINISHED_SESSION_HISTORY and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert len(app.state.sessions) == FINISHED_SESSION_HISTORY
+    assert all(session.finished for session in app.state.sessions)
 
 
 def test_offline_sim_matches_lesson_b3b_counts():
