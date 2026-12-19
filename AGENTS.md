@@ -38,6 +38,9 @@ python streaming/twilio/b3a_twilio_sim.py
 python streaming/plivo/b3b_plivo_sim.py
 python streaming/twilio/bridge.py --help
 python streaming/plivo/bridge.py --help
+python audio-university-101/lesson_03_g711.py \
+  brutal-truth-audio-processing/part-5-python-spectrogram/audio/speech-16k.wav \
+  brutal-truth-audio-processing/part-5-python-spectrogram/audio/speech-g711-upsampled-16k.wav
 ```
 
 Unset `BEHAVIORALSIGNALS_API_KEY` for these commands. Live gRPC runs need that key in `streaming/.env`. Do not commit `.env`.

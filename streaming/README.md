@@ -106,4 +106,4 @@ pytest streaming/tests streaming/twilio/tests streaming/plivo/tests
 
 ## Dependencies
 
-`requirements.txt` installs `behavioralsignals`, `python-dotenv`, `pytest`, `fastapi`, and `uvicorn`. `behavioralsignals` already pulls in `grpcio`, `protobuf`, `pydantic`, `pydub`, `requests`, and `audioop-lts` on Python 3.13+.
+`requirements.txt` installs `behavioralsignals`, `python-dotenv`, `pytest`, `fastapi`, `uvicorn`, `numpy`, and `soundfile`. `behavioralsignals` already pulls in `grpcio`, `protobuf`, `pydantic`, `pydub`, `requests`, and `audioop-lts` on Python 3.13+. `numpy` and `soundfile` are for `audio-university-101/lesson_03_g711.py`.

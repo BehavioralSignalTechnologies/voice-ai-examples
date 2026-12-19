@@ -22,11 +22,13 @@ from websockets.sync.client import connect
 from streaming.core.audio import decode_mulaw
 from streaming.twilio.b3a_twilio_sim import simulate
 from streaming.twilio.bridge import (
+    FINISHED_SESSION_HISTORY,
     SAMPLE_RATE,
     RecordingStream,
     TwilioSession,
     create_app,
     main,
+    prune_sessions,
 )
 
 REPO = Path(__file__).resolve().parents[3]
@@ -235,6 +237,67 @@ def test_websocket_replays_synthetic_twilio_events():
     assert opened["inbound"].pcm == decode_mulaw(mulaw)
     assert opened["inbound"].end_of_turn
     assert opened["inbound"].stopped
+
+
+def test_websocket_skips_malformed_json_and_base64(caplog):
+    frame = b"\x7f" * 160
+    opened: dict[str, RecordingStream] = {}
+
+    def open_stream(track: str, sample_rate: int) -> RecordingStream:
+        stream = RecordingStream(track, sample_rate)
+        opened[track] = stream
+        return stream
+
+    app = create_app(open_stream=open_stream, dry_run=True)
+    with caplog.at_level("WARNING"):
+        with _serve(app) as port:
+            with connect(f"ws://127.0.0.1:{port}/twilio") as ws:
+                ws.send("{not json")
+                ws.send(json.dumps(["not", "an", "object"]))
+                ws.send(json.dumps(_start(["inbound"])))
+                ws.send(json.dumps(_media("inbound", "not-base64!!!", 1)))
+                ws.send(
+                    json.dumps(_media("inbound", base64.b64encode(frame).decode("ascii"), 2))
+                )
+                ws.send(json.dumps(_stop()))
+            session = app.state.sessions[0]
+            _wait_finished(session)
+    assert opened["inbound"].pcm == decode_mulaw(frame)
+    assert opened["inbound"].end_of_turn
+    assert "Twilio message is not JSON" in caplog.text
+    assert "Twilio payload rejected" in caplog.text
+    assert "Traceback" not in caplog.text
+
+
+def test_prune_sessions_keeps_active_and_recent_finished():
+    class _Session:
+        def __init__(self, finished: bool) -> None:
+            self.finished = finished
+
+    active = _Session(False)
+    finished = [_Session(True) for _ in range(FINISHED_SESSION_HISTORY + 5)]
+    sessions = finished[:3] + [active] + finished[3:]
+    prune_sessions(sessions)
+    assert active in sessions
+    kept_finished = [session for session in sessions if session.finished]
+    assert len(kept_finished) == FINISHED_SESSION_HISTORY
+    assert kept_finished == finished[5:]
+    assert len(sessions) == FINISHED_SESSION_HISTORY + 1
+
+
+def test_finished_sessions_are_capped_on_the_app():
+    app = create_app(dry_run=True)
+    with _serve(app) as port:
+        for _ in range(FINISHED_SESSION_HISTORY + 3):
+            with connect(f"ws://127.0.0.1:{port}/twilio") as ws:
+                ws.send(json.dumps(_start(["inbound"])))
+                ws.send(json.dumps(_stop()))
+            _wait_finished(app.state.sessions[-1])
+        deadline = time.monotonic() + 2
+        while len(app.state.sessions) > FINISHED_SESSION_HISTORY and time.monotonic() < deadline:
+            time.sleep(0.01)
+    assert len(app.state.sessions) == FINISHED_SESSION_HISTORY
+    assert all(session.finished for session in app.state.sessions)
 
 
 def test_websocket_close_without_stop_still_finishes():

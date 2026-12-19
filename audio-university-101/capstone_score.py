@@ -3,6 +3,12 @@
 import csv, sys
 from collections import Counter, defaultdict
 
+if len(sys.argv) < 2:
+    print(
+        "Usage: python audio-university-101/capstone_score.py <labels_csv>",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
 rows = list(csv.DictReader(open(sys.argv[1])))
 ok = [r for r in rows if r["status"] == "ok"]
 failed = [r for r in rows if r["status"] != "ok"]

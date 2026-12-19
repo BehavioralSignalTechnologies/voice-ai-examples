@@ -9,12 +9,17 @@ import sys
 import wave
 from pathlib import Path
 
+import numpy as np
+import soundfile as sf
+
 REPO = Path(__file__).resolve().parents[2]
 LESSONS = REPO / "audio-university-101"
 AUDIO = REPO / "brutal-truth-audio-processing" / "part-5-python-spectrogram" / "audio"
 PCM_WAV = AUDIO / "speech-16k.wav"
 MULAW_WAV = AUDIO / "speech-g711-mulaw-8k.wav"
+G711_UP_WAV = AUDIO / "speech-g711-upsampled-16k.wav"
 INSPECT = LESSONS / "lesson_01_inspect_wav.py"
+G711 = LESSONS / "lesson_03_g711.py"
 FRAMES = LESSONS / "lesson_b1_frames.py"
 SCORE = LESSONS / "capstone_score.py"
 LABELS = LESSONS / "labels.csv"
@@ -42,6 +47,15 @@ def _write_pcm(path: Path, *, rate: int, frames: bytes) -> None:
         wf.writeframes(frames)
 
 
+def _assert_usage(proc: subprocess.CompletedProcess[str], usage: str) -> None:
+    assert proc.returncode == 2
+    assert proc.stdout == ""
+    assert usage in proc.stderr
+    assert "IndexError" not in proc.stderr
+    assert "FileNotFoundError" not in proc.stderr
+    assert "Traceback" not in proc.stderr
+
+
 def test_lesson_01_inspects_repo_pcm_and_mulaw():
     pcm = _run(INSPECT, [str(PCM_WAV)])
     assert pcm.returncode == 0, pcm.stderr
@@ -58,14 +72,76 @@ def test_lesson_01_inspects_repo_pcm_and_mulaw():
     assert "wave module:" in mulaw.stdout
 
 
-def test_lesson_01_default_filename_and_synthetic_wav(tmp_path: Path):
+def test_lesson_01_synthetic_wav(tmp_path: Path):
     samples = struct.pack("<8h", 0, 100, -100, 200, -200, 300, -300, 0)
     wav = tmp_path / "speech-16k.wav"
     _write_pcm(wav, rate=16000, frames=samples * 20)
-    proc = _run(INSPECT, [], cwd=tmp_path)
+    proc = _run(INSPECT, [str(wav)])
     assert proc.returncode == 0, proc.stderr
     assert "sample rate: 16000 Hz" in proc.stdout
     assert "frames: 160" in proc.stdout
+
+
+def test_lesson_01_no_args_prints_usage():
+    _assert_usage(
+        _run(INSPECT, []),
+        "Usage: python audio-university-101/lesson_01_inspect_wav.py <wav_path>",
+    )
+
+
+def test_lesson_03_repo_wideband_and_upsampled_g711():
+    proc = _run(G711, [str(PCM_WAV), str(G711_UP_WAV)])
+    assert proc.returncode == 0, proc.stderr
+    assert str(PCM_WAV) in proc.stdout
+    assert str(G711_UP_WAV) in proc.stdout
+    assert proc.stdout.count("sample rate: 16000") == 2
+    assert "share above 4 kHz:" in proc.stdout
+    assert "share below 300 Hz:" in proc.stdout
+    assert "99% rolloff (Hz):" in proc.stdout
+
+    blocks = [block for block in proc.stdout.strip().split("\n") if block]
+    # Two files, five printed lines each.
+    assert len(blocks) == 10
+    wideband_share = float(blocks[2].split(":")[1])
+    g711_share = float(blocks[7].split(":")[1])
+    wideband_roll = float(blocks[4].split(":")[1])
+    g711_roll = float(blocks[9].split(":")[1])
+    assert wideband_share > g711_share
+    assert g711_share < 0.001
+    assert wideband_roll > g711_roll
+    assert wideband_roll > 4000
+    assert g711_roll < 4000
+
+
+def test_lesson_03_synthetic_tones(tmp_path: Path):
+    rate = 16000
+    t = np.arange(rate, dtype=np.float64) / rate
+    low = tmp_path / "tone-1k.wav"
+    high = tmp_path / "tone-6k.wav"
+    sf.write(low, 0.2 * np.sin(2 * np.pi * 1000 * t), rate)
+    sf.write(high, 0.2 * np.sin(2 * np.pi * 6000 * t), rate)
+
+    low_proc = _run(G711, [str(low)])
+    high_proc = _run(G711, [str(high)])
+    assert low_proc.returncode == 0, low_proc.stderr
+    assert high_proc.returncode == 0, high_proc.stderr
+    low_share = float(
+        [line for line in low_proc.stdout.splitlines() if "share above 4 kHz" in line][0].split(":")[1]
+    )
+    high_share = float(
+        [line for line in high_proc.stdout.splitlines() if "share above 4 kHz" in line][0].split(":")[1]
+    )
+    assert low_share < 0.01
+    assert high_share > 0.9
+    assert "sample rate: 16000" in low_proc.stdout
+    assert "99% rolloff (Hz):" in high_proc.stdout
+
+
+def test_lesson_03_no_args_prints_usage():
+    _assert_usage(
+        _run(G711, []),
+        "Usage: python audio-university-101/lesson_03_g711.py <wav_path> [<wav_path> ...]",
+    )
 
 
 def test_lesson_b1_frames_repo_and_synthetic_audio(tmp_path: Path):
@@ -87,6 +163,13 @@ def test_lesson_b1_frames_repo_and_synthetic_audio(tmp_path: Path):
     assert "quiet chunks (below -40 dBFS): 10" in proc.stdout
 
 
+def test_lesson_b1_no_args_prints_usage():
+    _assert_usage(
+        _run(FRAMES, []),
+        "Usage: python audio-university-101/lesson_b1_frames.py <wav_path>",
+    )
+
+
 def test_capstone_score_runs_on_labels_csv():
     proc = _run(SCORE, [str(LABELS)])
     assert proc.returncode == 0, proc.stderr
@@ -97,3 +180,10 @@ def test_capstone_score_runs_on_labels_csv():
     assert "recall angry" in proc.stdout
     assert "condition phone" in proc.stdout
     assert "condition wideband" in proc.stdout
+
+
+def test_capstone_no_args_prints_usage():
+    _assert_usage(
+        _run(SCORE, []),
+        "Usage: python audio-university-101/capstone_score.py <labels_csv>",
+    )

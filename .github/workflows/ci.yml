@@ -61,6 +61,9 @@ jobs:
           python streaming/plivo/bridge.py --help
           python audio-university-101/lesson_01_inspect_wav.py \
             brutal-truth-audio-processing/part-5-python-spectrogram/audio/speech-16k.wav
+          python audio-university-101/lesson_03_g711.py \
+            brutal-truth-audio-processing/part-5-python-spectrogram/audio/speech-16k.wav \
+            brutal-truth-audio-processing/part-5-python-spectrogram/audio/speech-g711-upsampled-16k.wav
           python audio-university-101/lesson_b1_frames.py \
             brutal-truth-audio-processing/part-5-python-spectrogram/audio/speech-g711-mulaw-8k.wav
           python audio-university-101/capstone_score.py audio-university-101/labels.csv

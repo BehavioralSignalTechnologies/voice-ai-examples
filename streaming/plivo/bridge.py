@@ -28,6 +28,7 @@ import asyncio
 import base64
 import binascii
 import json
+import logging
 import os
 import sys
 from collections.abc import Callable
@@ -50,7 +51,9 @@ DEFAULT_SAMPLE_RATE = 8000
 DEFAULT_ENCODING = "audio/x-l16"
 CHUNK_MS = 250
 WS_PATH = "/plivo"
+FINISHED_SESSION_HISTORY = 100
 _ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
+logger = logging.getLogger(__name__)
 
 StreamFactory = Callable[[str, int], Any]
 
@@ -208,6 +211,16 @@ class PlivoSession:
         )
 
 
+def prune_sessions(sessions: list[Any], *, keep: int = FINISHED_SESSION_HISTORY) -> None:
+    """Keep every active session and at most ``keep`` finished sessions."""
+    finished = [session for session in sessions if getattr(session, "finished", False)]
+    extra = len(finished) - keep
+    if extra <= 0:
+        return
+    drop_ids = {id(session) for session in finished[:extra]}
+    sessions[:] = [session for session in sessions if id(session) not in drop_ids]
+
+
 def recording_factory(track: str, sample_rate: int) -> RecordingStream:
     return RecordingStream(track, sample_rate)
 
@@ -263,14 +276,22 @@ def create_app(
                 try:
                     message = json.loads(raw)
                 except json.JSONDecodeError as exc:
-                    print(f"Plivo message is not JSON: {exc}", file=sys.stderr)
+                    logger.warning("Plivo message is not JSON: %s", exc)
                     continue
-                await asyncio.to_thread(session.handle, message)
+                if not isinstance(message, dict):
+                    logger.warning("Plivo message is not a JSON object")
+                    continue
+                try:
+                    await asyncio.to_thread(session.handle, message)
+                except (ValueError, TypeError, KeyError) as exc:
+                    logger.warning("Plivo payload rejected: %s", exc)
+                    continue
         except WebSocketDisconnect:
             pass
         finally:
             # Plivo closes the WebSocket when the stream ends.
             await asyncio.to_thread(session.finish)
+            prune_sessions(app.state.sessions)
             if dry_run:
                 _print_dry_run(session)
 

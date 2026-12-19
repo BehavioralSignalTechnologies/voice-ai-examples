@@ -1,9 +1,17 @@
 # lesson_b1_frames.py  (Audio Programming 101, Lesson B1)
-# Run from the streaming/ folder of voice-ai-examples.
+# Run from the repository root. This script imports streaming.core, so install
+# streaming/requirements.txt first.
 import math
 import struct
 import sys
 from pathlib import Path
+
+if len(sys.argv) < 2:
+    print(
+        "Usage: python audio-university-101/lesson_b1_frames.py <wav_path>",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # repo root
 from streaming.core.audio import ChunkBuffer, frames_per_chunk, iter_wav_chunks
