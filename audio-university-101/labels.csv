@@ -1,0 +1,11 @@
+file,truth,pred,status,condition
+c001,neutral,neutral,ok,wideband
+c002,neutral,neutral,ok,wideband
+c003,neutral,neutral,ok,phone
+c004,neutral,angry,ok,phone
+c005,angry,angry,ok,wideband
+c006,angry,neutral,ok,phone
+c007,angry,angry,ok,phone
+c008,sad,sad,ok,wideband
+c009,sad,neutral,ok,phone
+c010,sad,sad,error,phone
