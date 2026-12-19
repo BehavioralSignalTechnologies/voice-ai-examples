@@ -2,7 +2,7 @@
 
 Real-time audio streaming against the Behavioral Signals Python SDK (`behavioralsignals>=1.8.0`).
 
-`streaming/core/` is the shared engine. `stream_file.py` is a sample-file runner on top of it. Telephony provider adapters (`twilio/`, `plivo/`, `vonage/`, and others) are separate and are not in this tree yet. Each adapter owns its WebSocket or HTTP callback and calls into `core/`.
+`streaming/core/` is the shared engine. `stream_file.py` is a sample-file runner on top of it. `twilio/` and `plivo/` are WebSocket-to-gRPC bridges. Each adapter owns its provider socket and calls into `core/`. Behavioral Signals streaming is gRPC only, on `streaming.behavioralsignals.com:443`.
 
 ## What's here
 
@@ -12,6 +12,8 @@ Real-time audio streaming against the Behavioral Signals Python SDK (`behavioral
 | `core/bs_stream.py` | `TrackStream`: background `client.behavioral.stream_audio` and/or `client.deepfakes.stream_audio` fed by a queue |
 | `core/results.py` | Print one line per result row, and optionally write JSONL |
 | `stream_file.py` | CLI that frames a WAV and pushes it through `TrackStream` |
+| `twilio/` | Twilio Media Streams bridge. See `twilio/README.md` |
+| `plivo/` | Plivo Audio Streaming bridge. See `plivo/README.md` |
 
 PCM is signed 16-bit mono. The sample rate on the file (8000 or 16000) is the sample rate sent to the API. This package does not resample.
 
@@ -99,9 +101,9 @@ The fields are track, mode, start–end time (`st`–`et`), task, and `finalLabe
 From the repository root, with this virtualenv active:
 
 ```bash
-pytest streaming/tests
+pytest streaming/tests streaming/twilio/tests streaming/plivo/tests
 ```
 
 ## Dependencies
 
-`requirements.txt` installs `behavioralsignals`, `python-dotenv`, and `pytest`. `behavioralsignals` already pulls in `grpcio`, `protobuf`, `pydantic`, `pydub`, `requests`, and `audioop-lts` on Python 3.13+.
+`requirements.txt` installs `behavioralsignals`, `python-dotenv`, `pytest`, `fastapi`, and `uvicorn`. `behavioralsignals` already pulls in `grpcio`, `protobuf`, `pydantic`, `pydub`, `requests`, and `audioop-lts` on Python 3.13+.
