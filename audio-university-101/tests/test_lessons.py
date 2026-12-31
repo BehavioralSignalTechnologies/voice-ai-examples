@@ -10,6 +10,7 @@ import wave
 from pathlib import Path
 
 import numpy as np
+import pytest
 import soundfile as sf
 
 REPO = Path(__file__).resolve().parents[2]
@@ -23,6 +24,11 @@ G711 = LESSONS / "lesson_03_g711.py"
 FRAMES = LESSONS / "lesson_b1_frames.py"
 SCORE = LESSONS / "capstone_score.py"
 LABELS = LESSONS / "labels.csv"
+PRACTICE_WAV = LESSONS / "audio" / "library-after-vase.wav"
+RMS_TWO_FRAMES = REPO / "rms_two_frames.py"
+LIST_QUIET = REPO / "list_quiet_stretches.py"
+SPLIT_SEGMENTS = LESSONS / "lesson_b1_split_segments.py"
+MISSING_CLIP = "Get the practice clip"
 
 
 def _run(script: Path, args: list[str], cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
@@ -187,3 +193,38 @@ def test_capstone_no_args_prints_usage():
         _run(SCORE, []),
         "Usage: python audio-university-101/capstone_score.py <labels_csv>",
     )
+
+
+def _assert_missing_practice_clip(proc: subprocess.CompletedProcess[str]) -> None:
+    assert proc.returncode == 1
+    assert proc.stdout == ""
+    assert "Could not find the practice clip:" in proc.stderr
+    assert MISSING_CLIP in proc.stderr
+    assert "Traceback" not in proc.stderr
+    assert "FileNotFoundError" not in proc.stderr
+
+
+def test_au102_scripts_missing_clip_points_to_readme(tmp_path: Path):
+    missing = str(tmp_path / "library-after-vase.wav")
+    _assert_missing_practice_clip(_run(RMS_TWO_FRAMES, [missing]))
+    _assert_missing_practice_clip(_run(LIST_QUIET, [missing]))
+    _assert_missing_practice_clip(_run(SPLIT_SEGMENTS, [missing]))
+
+
+@pytest.mark.skipif(
+    not PRACTICE_WAV.is_file(),
+    reason="practice clip is not in the repository",
+)
+def test_au102_labs_on_practice_clip():
+    rms = _run(RMS_TWO_FRAMES, [str(PRACTICE_WAV)])
+    assert rms.returncode == 0, rms.stderr
+    assert "42.82 s: 320 samples, plain average -221, RMS 5384, -15.7 dBFS" in rms.stdout
+    assert "8.12 s: 320 samples, plain average -1, RMS 21, -64.1 dBFS" in rms.stdout
+
+    quiet = _run(LIST_QUIET, [str(PRACTICE_WAV)])
+    assert quiet.returncode == 0, quiet.stderr
+    assert "quiet stretches in 0.00-49.00 s: 86 (whole file: 86)" in quiet.stdout
+
+    split = _run(SPLIT_SEGMENTS, [str(PRACTICE_WAV)])
+    assert split.returncode == 0, split.stderr
+    assert "speech segments: 18" in split.stdout
