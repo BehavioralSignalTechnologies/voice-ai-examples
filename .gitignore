@@ -32,3 +32,10 @@ Thumbs.db
 # Generated spectrograms. Reference figures under figures/ stay tracked.
 *.png
 !**/figures/*.png
+
+# Audio University 102 generated segments
+/segments/
+/segments_*/
+
+# Reader-made practice clip. The film audio is not shipped.
+audio-university-101/audio/library-after-vase.wav

@@ -14,11 +14,13 @@ Routing guide for coding agents working in `voice-ai-examples`.
 | `audio-university-101/` | Lesson helper scripts and `labels.csv` |
 | `streaming/tests/`, `streaming/twilio/tests/`, `streaming/plivo/tests/`, `audio-university-101/tests/` | Offline unit tests |
 
-Sample audio lives only under `brutal-truth-audio-processing/part-5-python-spectrogram/audio/`:
+The original sample audio lives under `brutal-truth-audio-processing/part-5-python-spectrogram/audio/`:
 
 - `speech-16k.wav` — 16 kHz, 16-bit PCM
 - `speech-g711-mulaw-8k.wav` — 8 kHz, G.711 μ-law
 - `speech-g711-upsampled-16k.wav` — that G.711 clip upsampled to 16 kHz
+
+Audio University 102 uses `audio-university-101/audio/library-after-vase.wav`. That practice clip is not in the repository; readers make their own cut. See "Get the practice clip" in the README.
 
 ## Tests without API keys
 

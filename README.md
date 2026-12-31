@@ -23,6 +23,37 @@ Example code and sample audio for [The Brutal Truth of Audio Processing](https:/
 - [Plivo Audio Streaming bridge](streaming/plivo/) — receive Plivo call audio on a local WebSocket, keep the declared PCM or μ-law format, and forward each track over gRPC.
 - [Audio Programming 101 helpers](audio-university-101/) — inspect a WAV, check G.711 bandwidth, regroup 20 ms frames, and score a capstone CSV. These scripts need no API key.
 
+## Audio University 102: RMS, silence detection and splitting
+
+All three labs use `audio-university-101/audio/library-after-vase.wav`, a 49.00-second excerpt (16 kHz, 16-bit mono) of the library scene after the vase crash. The clip is not in this repository; make your own cut as described below.
+
+### Get the practice clip
+
+The clip is not included because the film is under copyright (© Warner Bros. Entertainment Inc.). Readers make their own 49-second cut from the publicly posted Movieclips video [Gone with the Wind (1/6) Movie CLIP - Scarlett Meets Rhett (1939) HD](https://www.youtube.com/watch?v=lrhNPS4nbmQ). Obtain the audio however you lawfully can.
+
+Exact cut, verified sample-exact against the lesson file: start 1:24.000 (84.000 s), end 2:13.000 (133.000 s), duration 49.000 s, converted to 16 kHz mono 16-bit PCM WAV.
+
+```bash
+ffmpeg -i scarlett-meets-rhett.m4a -ss 84 -t 49 -ac 1 -ar 16000 -sample_fmt s16 audio-university-101/audio/library-after-vase.wav
+```
+
+The lesson numbers match only for this exact cut. Small differences are expected if your source audio was encoded differently.
+
+Run from the repository root. No API key is needed. Lesson 102.1 uses only the Python standard library. For lessons 102.2 and 102.3, first run `python -m pip install -r streaming/requirements.txt`.
+
+```bash
+# Lesson 102.1
+python rms_two_frames.py audio-university-101/audio/library-after-vase.wav
+
+# Lesson 102.2
+python list_quiet_stretches.py audio-university-101/audio/library-after-vase.wav 6.0 9.5
+
+# Lesson 102.3
+python audio-university-101/lesson_b1_split_segments.py audio-university-101/audio/library-after-vase.wav segments
+```
+
+To change the minimum silence, edit `MIN_SILENCE_MS` in `audio-university-101/lesson_b1_split_segments.py` (default 300 ms).
+
 ## Quick start
 
 From this directory:
